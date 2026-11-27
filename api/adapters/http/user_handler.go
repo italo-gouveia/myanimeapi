@@ -139,20 +139,8 @@ func (h *UserHandler) GetProfile(w http.ResponseWriter, r *http.Request) {
 		"request_id": r.Context().Value(middleware.RequestIDContextKey),
 	}
 
-	userID, ok := r.Context().Value(middleware.UserContextKey).(uint)
+	user, ok := requireAuthUser(w, r, logFields, h.userService)
 	if !ok {
-		log.WithFields(logFields).Error(msgFailedGetUserID)
-		errors.WriteErrorResponse(w, http.StatusUnauthorized, errors.ErrUnauthorized, msgNotAuthenticated, msgUserNotAuth, logFields)
-		return
-	}
-
-	user, err := h.userService.GetByID(r.Context(), userID)
-	if err != nil {
-		log.WithFields(logFields).WithField("error", err).Error("Failed to get user profile")
-		if writeAppError(w, err) {
-			return
-		}
-		errors.WriteErrorResponse(w, http.StatusInternalServerError, errors.ErrInternalServer, "Failed to get user profile", "An internal server error occurred while retrieving the user profile.", logFields)
 		return
 	}
 
@@ -182,20 +170,8 @@ func (h *UserHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID, ok := r.Context().Value(middleware.UserContextKey).(uint)
+	user, ok := requireAuthUser(w, r, logFields, h.userService)
 	if !ok {
-		log.WithFields(logFields).Error(msgFailedGetUserID)
-		errors.WriteErrorResponse(w, http.StatusUnauthorized, errors.ErrUnauthorized, msgNotAuthenticated, msgUserNotAuth, logFields)
-		return
-	}
-
-	user, err := h.userService.GetByID(r.Context(), userID)
-	if err != nil {
-		log.WithFields(logFields).WithField("error", err).Error(msgFailedGetUser)
-		if writeAppError(w, err) {
-			return
-		}
-		errors.WriteErrorResponse(w, http.StatusInternalServerError, errors.ErrInternalServer, msgFailedGetUser, msgInternalServerGetUser, logFields)
 		return
 	}
 
@@ -265,20 +241,8 @@ func (h *UserHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID, ok := r.Context().Value(middleware.UserContextKey).(uint)
+	user, ok := requireAuthUser(w, r, logFields, h.userService)
 	if !ok {
-		log.WithFields(logFields).Error(msgFailedGetUserID)
-		errors.WriteErrorResponse(w, http.StatusUnauthorized, errors.ErrUnauthorized, msgNotAuthenticated, msgUserNotAuth, logFields)
-		return
-	}
-
-	user, err := h.userService.GetByID(r.Context(), userID)
-	if err != nil {
-		log.WithFields(logFields).WithField("error", err).Error(msgFailedGetUser)
-		if writeAppError(w, err) {
-			return
-		}
-		errors.WriteErrorResponse(w, http.StatusInternalServerError, errors.ErrInternalServer, msgFailedGetUser, msgInternalServerGetUser, logFields)
 		return
 	}
 
@@ -316,20 +280,8 @@ func (h *UserHandler) DeactivateAccount(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	userID, ok := r.Context().Value(middleware.UserContextKey).(uint)
+	user, ok := requireAuthUser(w, r, logFields, h.userService)
 	if !ok {
-		log.WithFields(logFields).Error(msgFailedGetUserID)
-		errors.WriteErrorResponse(w, http.StatusUnauthorized, errors.ErrUnauthorized, msgNotAuthenticated, msgUserNotAuth, logFields)
-		return
-	}
-
-	user, err := h.userService.GetByID(r.Context(), userID)
-	if err != nil {
-		log.WithFields(logFields).WithField("error", err).Error(msgFailedGetUser)
-		if writeAppError(w, err) {
-			return
-		}
-		errors.WriteErrorResponse(w, http.StatusInternalServerError, errors.ErrInternalServer, msgFailedGetUser, msgInternalServerGetUser, logFields)
 		return
 	}
 
@@ -473,20 +425,8 @@ func (h *UserHandler) DeleteAccount(w http.ResponseWriter, r *http.Request) {
 		"request_id": r.Context().Value(middleware.RequestIDContextKey),
 	}
 
-	userID, ok := r.Context().Value(middleware.UserContextKey).(uint)
+	user, ok := requireAuthUser(w, r, logFields, h.userService)
 	if !ok {
-		log.WithFields(logFields).Error(msgFailedGetUserID)
-		errors.WriteErrorResponse(w, http.StatusUnauthorized, errors.ErrUnauthorized, msgNotAuthenticated, msgUserNotAuth, logFields)
-		return
-	}
-
-	user, err := h.userService.GetByID(r.Context(), userID)
-	if err != nil {
-		log.WithFields(logFields).WithField("error", err).Error(msgFailedGetUser)
-		if writeAppError(w, err) {
-			return
-		}
-		errors.WriteErrorResponse(w, http.StatusInternalServerError, errors.ErrInternalServer, msgFailedGetUser, msgInternalServerGetUser, logFields)
 		return
 	}
 
