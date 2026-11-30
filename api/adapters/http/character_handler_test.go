@@ -308,6 +308,22 @@ func (s *CharacterHandlerSuite) TestUpdateCharacter_BadJSON() {
 	s.Equal(http.StatusBadRequest, rr.Code)
 }
 
+func (s *CharacterHandlerSuite) TestUpdateCharacter_ServiceError() {
+	char := &models.Character{Name: "Name"}
+	char.ID = 1
+	s.svc.EXPECT().GetCharacterByID(mock.Anything, uint(1)).Return(char, nil).Once()
+	s.svc.EXPECT().UpdateCharacter(mock.Anything, mock.Anything).
+		Return(apperrors.NewError(apperrors.ErrInternalServer, "db error", "", http.StatusInternalServerError, nil, nil)).Once()
+
+	body := `{"name":"New Name"}`
+	req := httptest.NewRequest(http.MethodPut, "/characters/1", strings.NewReader(body))
+	req = mux.SetURLVars(req, map[string]string{"id": "1"})
+	rr := httptest.NewRecorder()
+	s.handler.UpdateCharacterHandler(rr, req)
+
+	s.Equal(http.StatusInternalServerError, rr.Code)
+}
+
 // ── DeleteCharacterHandler ────────────────────────────────────────────────────
 
 func (s *CharacterHandlerSuite) TestDeleteCharacter_Success() {
