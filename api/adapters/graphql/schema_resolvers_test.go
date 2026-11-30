@@ -773,3 +773,60 @@ func TestQueryResolver(t *testing.T) {
 	r := &Resolver{}
 	assert.NotNil(t, r.Query())
 }
+
+func TestAnimesByTitleResolver_WithSortParams(t *testing.T) {
+	mockAnime := &mocks.MockAnimeServiceInterface{}
+	sortBy := "rating"
+	sortOrder := "desc"
+	mockAnime.On("GetAllAnimes", mock.Anything, 1, 10, mock.MatchedBy(func(f models.AnimeFilter) bool {
+		return f.Title == "One Piece" && f.SortBy == "rating" && f.SortOrder == "desc"
+	})).Return([]*models.Anime{{ID: 1, Title: "One Piece"}}, int64(1), nil)
+
+	r := &queryResolver{&Resolver{AnimeService: mockAnime}}
+	result, err := r.AnimesByTitle(context.Background(), "One Piece", nil, nil, &sortBy, &sortOrder)
+	assert.NoError(t, err)
+	assert.NotNil(t, result)
+	assert.Equal(t, 1, result.Total)
+	mockAnime.AssertExpectations(t)
+}
+
+func TestCharactersByAnimeResolver_Error(t *testing.T) {
+	mockChar := &mocks.MockCharacterServiceInterface{}
+	mockChar.On("GetCharactersByAnime", mock.Anything, uint(1), 1, 10).Return(nil, int64(0), errors.New("db error"))
+
+	r := &queryResolver{&Resolver{CharacterService: mockChar}}
+	result, err := r.CharactersByAnime(context.Background(), "1", nil, nil)
+	assert.Error(t, err)
+	assert.Nil(t, result)
+	mockChar.AssertExpectations(t)
+}
+
+func TestUpdateCharacterResolver_UpdateError(t *testing.T) {
+	mockChar := &mocks.MockCharacterServiceInterface{}
+	c := &models.Character{Name: "Naruto"}
+	c.ID = 1
+	desc := "Hero"
+	va := "VA"
+	img := "http://img.com"
+
+	mockChar.On("GetCharacterByID", mock.Anything, uint(1)).Return(c, nil)
+	mockChar.On("UpdateCharacter", mock.Anything, mock.AnythingOfType("*models.Character")).Return(errors.New("db error"))
+
+	r := &mutationResolver{&Resolver{CharacterService: mockChar}}
+	result, err := r.UpdateCharacter(context.Background(), "1", nil, &desc, &va, &img)
+	assert.Error(t, err)
+	assert.Nil(t, result)
+	mockChar.AssertExpectations(t)
+}
+
+func TestCreateAnimeResolver_GetAfterCreateError(t *testing.T) {
+	mockAnime := &mocks.MockAnimeServiceInterface{}
+	mockAnime.On("CreateAnime", mock.Anything, mock.AnythingOfType("*models.Anime")).Return(nil)
+	mockAnime.On("GetAnimeByID", mock.Anything, uint(0)).Return((*models.Anime)(nil), errors.New("not found"))
+
+	r := &mutationResolver{&Resolver{AnimeService: mockAnime}}
+	result, err := r.CreateAnime(context.Background(), "X", nil, nil, nil)
+	assert.Error(t, err)
+	assert.Nil(t, result)
+	mockAnime.AssertExpectations(t)
+}

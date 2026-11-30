@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"myanimeapi/api/middleware"
+	"myanimeapi/api/models"
+	"myanimeapi/api/services"
 	"myanimeapi/api/utils"
 	"myanimeapi/internal/errors"
 	"myanimeapi/internal/logger"
@@ -79,6 +82,33 @@ func extractAnimeID(w http.ResponseWriter, r *http.Request, varKey string, log *
 	}
 	log.WithField("anime_id", animeID).Info("Retrieved anime ID from URL")
 	return animeID, true
+}
+
+// requireAuthUser extracts the authenticated userID from context, fetches the user record,
+// writes the appropriate error response and returns (nil, false) on any failure.
+func requireAuthUser(
+	w http.ResponseWriter,
+	r *http.Request,
+	logFields map[string]interface{},
+	svc services.UserServiceInterface,
+) (*models.User, bool) {
+	log := logger.Get()
+	userID, ok := r.Context().Value(middleware.UserContextKey).(uint)
+	if !ok {
+		log.WithFields(logFields).Error(msgFailedGetUserID)
+		errors.WriteErrorResponse(w, http.StatusUnauthorized, errors.ErrUnauthorized, msgNotAuthenticated, msgUserNotAuth, logFields)
+		return nil, false
+	}
+	user, err := svc.GetByID(r.Context(), userID)
+	if err != nil {
+		log.WithFields(logFields).WithField("error", err).Error(msgFailedGetUser)
+		if writeAppError(w, err) {
+			return nil, false
+		}
+		errors.WriteErrorResponse(w, http.StatusInternalServerError, errors.ErrInternalServer, msgFailedGetUser, msgInternalServerGetUser, logFields)
+		return nil, false
+	}
+	return user, true
 }
 
 // respondUploadError writes a 500 "Failed to upload file" error response.
