@@ -10,12 +10,6 @@ import (
 	"myanimeapi/api/models"
 )
 
-func seedReviewFixtures(t *testing.T, db interface{ Create(interface{}) interface{ Error() error } }) {}
-
-func makeUserAndAnime(t *testing.T, db interface {
-	Create(value interface{}) *interface{ Error() error }
-}) {}
-
 func TestReviewRepository_GetByID(t *testing.T) {
 	repo, db := newReviewRepo(t)
 	ctx := context.Background()

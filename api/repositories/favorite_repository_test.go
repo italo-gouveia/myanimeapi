@@ -10,10 +10,6 @@ import (
 	"myanimeapi/api/models"
 )
 
-func seedFavUser(t *testing.T, db interface {
-	Create(value interface{}) interface{ Error() error }
-}, username, email string) {}
-
 func TestFavoriteRepository_GetByID(t *testing.T) {
 	repo, db := newFavoriteRepo(t)
 	ctx := context.Background()
