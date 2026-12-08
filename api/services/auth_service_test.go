@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/bcrypt"
 
 	"myanimeapi/api/auth"
 	"myanimeapi/api/models"
@@ -130,3 +131,45 @@ func TestAuthService_AuthenticateUser_Success(t *testing.T) {
 	assert.NotEmpty(t, token)
 	repo.AssertExpectations(t)
 }
+
+func TestAuthService_AuthenticateUser_BcryptMigration(t *testing.T) {
+	repo := &mockAuthRepo{}
+	svc := NewAuthService(repo)
+	ctx := context.Background()
+
+	// Create a user with a bcrypt hash — MigrateHash will return an argon2 hash
+	bcryptHash, err := bcrypt.GenerateFromPassword([]byte("mypassword"), bcrypt.MinCost)
+	require.NoError(t, err)
+	user := &models.User{Username: "migrated", Password: string(bcryptHash), Role: "user"}
+	user.ID = 2
+
+	creds := &models.UserCredentials{Username: "migrated", Password: "mypassword"}
+	repo.On("GetUserByUsername", ctx, "migrated").Return(user, nil)
+	repo.On("UpdateUser", ctx, user).Return(nil)
+
+	token, err := svc.AuthenticateUser(ctx, creds)
+	require.NoError(t, err)
+	assert.NotEmpty(t, token)
+	repo.AssertExpectations(t)
+}
+
+func TestAuthService_AuthenticateUser_MigrationUpdateFails(t *testing.T) {
+	repo := &mockAuthRepo{}
+	svc := NewAuthService(repo)
+	ctx := context.Background()
+
+	bcryptHash, err := bcrypt.GenerateFromPassword([]byte("mypassword"), bcrypt.MinCost)
+	require.NoError(t, err)
+	user := &models.User{Username: "migrated2", Password: string(bcryptHash), Role: "user"}
+	user.ID = 3
+
+	creds := &models.UserCredentials{Username: "migrated2", Password: "mypassword"}
+	repo.On("GetUserByUsername", ctx, "migrated2").Return(user, nil)
+	repo.On("UpdateUser", ctx, user).Return(errors.New("db error"))
+
+	token, err := svc.AuthenticateUser(ctx, creds)
+	assert.Empty(t, token)
+	assert.Error(t, err)
+	repo.AssertExpectations(t)
+}
+
