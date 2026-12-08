@@ -23,16 +23,16 @@ func startFakeSMTP(t *testing.T) (host, port string) {
 	parts := strings.SplitN(addr, ":", 2)
 	host, port = parts[0], parts[1]
 
-	t.Cleanup(func() { ln.Close() })
+	t.Cleanup(func() { _ = ln.Close() })
 
 	go func() {
 		conn, err := ln.Accept()
 		if err != nil {
 			return
 		}
-		defer conn.Close()
+		defer func() { _ = conn.Close() }()
 
-		fmt.Fprintf(conn, "220 localhost ESMTP test\r\n")
+		_, _ = fmt.Fprintf(conn, "220 localhost ESMTP test\r\n")
 		scanner := bufio.NewScanner(conn)
 		inData := false
 		for scanner.Scan() {
@@ -40,22 +40,22 @@ func startFakeSMTP(t *testing.T) (host, port string) {
 			switch {
 			case inData:
 				if line == "." {
-					fmt.Fprintf(conn, "250 OK\r\n")
+					_, _ = fmt.Fprintf(conn, "250 OK\r\n")
 					inData = false
 				}
 			case strings.HasPrefix(line, "EHLO"), strings.HasPrefix(line, "HELO"):
-				fmt.Fprintf(conn, "250-localhost\r\n250 AUTH PLAIN LOGIN\r\n")
+				_, _ = fmt.Fprintf(conn, "250-localhost\r\n250 AUTH PLAIN LOGIN\r\n")
 			case strings.HasPrefix(line, "AUTH"):
-				fmt.Fprintf(conn, "235 2.7.0 Authentication successful\r\n")
+				_, _ = fmt.Fprintf(conn, "235 2.7.0 Authentication successful\r\n")
 			case strings.HasPrefix(line, "MAIL FROM"):
-				fmt.Fprintf(conn, "250 OK\r\n")
+				_, _ = fmt.Fprintf(conn, "250 OK\r\n")
 			case strings.HasPrefix(line, "RCPT TO"):
-				fmt.Fprintf(conn, "250 OK\r\n")
+				_, _ = fmt.Fprintf(conn, "250 OK\r\n")
 			case line == "DATA":
-				fmt.Fprintf(conn, "354 Start mail input; end with <CRLF>.<CRLF>\r\n")
+				_, _ = fmt.Fprintf(conn, "354 Start mail input; end with <CRLF>.<CRLF>\r\n")
 				inData = true
 			case strings.HasPrefix(line, "QUIT"):
-				fmt.Fprintf(conn, "221 Bye\r\n")
+				_, _ = fmt.Fprintf(conn, "221 Bye\r\n")
 				return
 			}
 		}

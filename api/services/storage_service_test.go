@@ -20,7 +20,7 @@ func makeTestFileHeader(t *testing.T, filename, content string) *multipart.FileH
 	require.NoError(t, err)
 	_, err = fw.Write([]byte(content))
 	require.NoError(t, err)
-	w.Close()
+	_ = w.Close()
 
 	r := multipart.NewReader(&buf, w.Boundary())
 	form, err := r.ReadForm(1 << 20)

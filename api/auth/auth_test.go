@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"golang.org/x/crypto/argon2"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -77,20 +76,9 @@ func TestCheckPasswordHash_InvalidFormat(t *testing.T) {
 		{"bad hash b64", "$argon2id$v=19$m=65536,t=1,p=4$AAAA$!!!"},
 	}
 
-	argon2Version := argon2.Version
-
 	for _, tc := range cases {
-		hash := tc.hash
-		if tc.name == "incompatible version" {
-			hash = "$argon2id$v=0$m=65536,t=1,p=4$AAAA$BBBB"
-		} else if tc.name == "bad version" {
-			hash = "$argon2id$vXXX$m=65536,t=1,p=4$AAAA$BBBB"
-		} else if tc.name == "incompatible version" {
-			hash = strings.Replace(tc.hash, "v=0", "v=0", 1)
-		}
-		_ = argon2Version
 		t.Run(tc.name, func(t *testing.T) {
-			valid, err := CheckPasswordHash("password", hash)
+			valid, err := CheckPasswordHash("password", tc.hash)
 			if err == nil {
 				t.Errorf("expected error for case %q, got valid=%v", tc.name, valid)
 			}
