@@ -60,20 +60,18 @@ jobs:
 
       - name: Run unit tests with coverage
         run: |
-          # Production packages only — exclude generated, mocks, test helpers and
-          # DB-bound repository tests (those are covered by the integration step).
+          # Production packages only — exclude generated, mocks, test helpers.
+          # Repository tests use SQLite in-memory and run here without a DB.
           PROD=$(go list ./... \
             | grep -v '/tests/' \
-            | grep -v '/api/repositories' \
             | grep -v '/generated' \
             | grep -v '/mocks' \
             | grep -v '/cmd/docs')
           COVERPKGS=$(echo "$PROD" | tr '\n' ',' | sed 's/,$//')
-          TESTPKGS=$(echo "$PROD" | grep -v '/api/repositories')
           go test -race -count=1 -timeout 120s \
             -coverprofile=coverage-unit.out \
             -coverpkg="$COVERPKGS" \
-            $TESTPKGS
+            $PROD
 
       - name: Run integration tests with coverage
         run: |
