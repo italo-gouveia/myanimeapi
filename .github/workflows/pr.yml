@@ -74,11 +74,10 @@ jobs:
         run: go mod download
       - name: Run unit tests with race + coverage
         # Measure coverage of production packages only (exclude generated, mocks,
-        # swagger docs and DB-bound repository tests — those run in integration).
+        # swagger docs). Repository tests use SQLite in-memory and run here.
         run: |
           PROD=$(go list ./... \
             | grep -v '/tests/' \
-            | grep -v '/api/repositories' \
             | grep -v '/generated' \
             | grep -v '/mocks' \
             | grep -v '/cmd/docs')
