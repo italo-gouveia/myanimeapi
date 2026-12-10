@@ -1,10 +1,14 @@
 package services
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+
+	"myanimeapi/api/adapters/cache"
 )
 
 func TestParseJikanDate_Nil(t *testing.T) {
@@ -53,4 +57,29 @@ func TestNewETLService(t *testing.T) {
 	mc := &mockCache{}
 	svc := NewETLService(nil, mc)
 	assert.NotNil(t, svc)
+}
+
+func TestETLService_InvalidateCache_Success(t *testing.T) {
+	mc := &mockCache{}
+	mc.On("DeleteByPattern", mock.Anything, cache.PatternAllAnimeDetails).Return(nil)
+	mc.On("DeleteByPattern", mock.Anything, cache.PatternAllAnimes).Return(nil)
+	mc.On("DeleteByPattern", mock.Anything, cache.PatternAllGenres).Return(nil)
+	mc.On("DeleteByPattern", mock.Anything, cache.PatternAllTags).Return(nil)
+
+	svc := NewETLService(nil, mc).(*ETLService)
+	svc.invalidateCache(context.Background())
+	mc.AssertExpectations(t)
+}
+
+func TestETLService_InvalidateCache_ErrorIgnored(t *testing.T) {
+	mc := &mockCache{}
+	// Return errors — invalidateCache logs and continues
+	mc.On("DeleteByPattern", mock.Anything, cache.PatternAllAnimeDetails).Return(assert.AnError)
+	mc.On("DeleteByPattern", mock.Anything, cache.PatternAllAnimes).Return(assert.AnError)
+	mc.On("DeleteByPattern", mock.Anything, cache.PatternAllGenres).Return(assert.AnError)
+	mc.On("DeleteByPattern", mock.Anything, cache.PatternAllTags).Return(assert.AnError)
+
+	svc := NewETLService(nil, mc).(*ETLService)
+	svc.invalidateCache(context.Background()) // must not panic or return error
+	mc.AssertExpectations(t)
 }

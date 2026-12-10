@@ -1,7 +1,9 @@
 package services
 
 import (
+	"bytes"
 	"context"
+	"mime/multipart"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,6 +11,24 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func makeTestFileHeader(t *testing.T, filename, content string) *multipart.FileHeader {
+	t.Helper()
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+	fw, err := w.CreateFormFile("file", filename)
+	require.NoError(t, err)
+	_, err = fw.Write([]byte(content))
+	require.NoError(t, err)
+	_ = w.Close()
+
+	r := multipart.NewReader(&buf, w.Boundary())
+	form, err := r.ReadForm(1 << 20)
+	require.NoError(t, err)
+	files := form.File["file"]
+	require.NotEmpty(t, files)
+	return files[0]
+}
 
 func TestSanitizeFilename_Normal(t *testing.T) {
 	assert.Equal(t, "photo.jpg", sanitizeFilename("photo.jpg"))
@@ -51,6 +71,18 @@ func TestStorageService_GetBaseURL(t *testing.T) {
 	mock.AssertExpectations(t)
 }
 
+func TestStorageService_SaveFile(t *testing.T) {
+	mock := &mockStorageSvc{}
+	fh := makeTestFileHeader(t, "test.jpg", "content")
+	mock.On("SaveFile", fh, "images").Return("http://cdn.example.com/images/test.jpg", nil)
+
+	svc := NewStorageService(mock)
+	url, err := svc.SaveFile(fh, "images")
+	require.NoError(t, err)
+	assert.Equal(t, "http://cdn.example.com/images/test.jpg", url)
+	mock.AssertExpectations(t)
+}
+
 func TestStorageService_DeleteFile(t *testing.T) {
 	mock := &mockStorageSvc{}
 	ctx := context.Background()
@@ -87,4 +119,57 @@ func TestLocalStorageStrategy_DeleteFile_NotExist(t *testing.T) {
 
 	err = svc.DeleteFile(context.Background(), "http://localhost:8080/uploads/ghost.jpg")
 	assert.Error(t, err)
+}
+
+func TestNewLocalStorageStrategy_MkdirFails(t *testing.T) {
+	dir := t.TempDir()
+	// Place a file where the uploads/ directory should be, causing MkdirAll to fail
+	uploadPath := filepath.Join(dir, "uploads")
+	require.NoError(t, os.WriteFile(uploadPath, []byte("blocker"), 0644))
+
+	_, err := NewLocalStorageStrategy(dir, "http://localhost:8080")
+	assert.Error(t, err)
+}
+
+func TestLocalStorageStrategy_SaveFile_Success(t *testing.T) {
+	dir := t.TempDir()
+	svc, err := NewLocalStorageStrategy(dir, "http://localhost:8080")
+	require.NoError(t, err)
+
+	fh := makeTestFileHeader(t, "photo.jpg", "fake image data")
+	url, err := svc.SaveFile(fh, "images")
+	require.NoError(t, err)
+	assert.Contains(t, url, "http://localhost:8080")
+	assert.Contains(t, url, "photo.jpg")
+
+	// Verify the file actually exists on disk
+	savedPath := filepath.Join(dir, "uploads", "images", "photo.jpg")
+	_, statErr := os.Stat(savedPath)
+	assert.NoError(t, statErr)
+}
+
+func TestLocalStorageStrategy_SaveFile_TooLarge(t *testing.T) {
+	dir := t.TempDir()
+	svc, err := NewLocalStorageStrategy(dir, "http://localhost:8080")
+	require.NoError(t, err)
+
+	fh := makeTestFileHeader(t, "big.jpg", "small content")
+	fh.Size = 11 << 20 // 11 MB — over the 10 MB limit
+
+	_, err = svc.SaveFile(fh, "images")
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "10 MB")
+}
+
+func TestLocalStorageStrategy_SaveFile_PathTraversal(t *testing.T) {
+	dir := t.TempDir()
+	svc, err := NewLocalStorageStrategy(dir, "http://localhost:8080")
+	require.NoError(t, err)
+
+	fh := makeTestFileHeader(t, "../../etc/passwd", "malicious content")
+	url, err := svc.SaveFile(fh, "images")
+	require.NoError(t, err)
+	// Filename should be sanitized to just "passwd"
+	assert.Contains(t, url, "passwd")
+	assert.NotContains(t, url, "..")
 }
