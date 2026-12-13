@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -72,6 +73,131 @@ func TestStrictRateLimitMiddleware(t *testing.T) {
 		w2 := httptest.NewRecorder()
 		handler.ServeHTTP(w2, req2)
 		assert.Equal(t, http.StatusOK, w2.Code)
+	})
+}
+
+// withUserID injects a user ID into the request context, simulating AuthMiddleware.
+func withUserID(r *http.Request, id uint) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), UserContextKey, id))
+}
+
+func TestRateLimitMiddlewarePerUser(t *testing.T) {
+	t.Run("authenticated user gets higher limit", func(t *testing.T) {
+		rl := NewRateLimiter()
+		fixed := time.Now()
+		rl.SetClock(func() time.Time { return fixed })
+
+		handler := rl.RateLimitMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}))
+
+		// Send authenticatedUserPerMinuteLimit requests — all must pass.
+		for i := 0; i < authenticatedUserPerMinuteLimit; i++ {
+			req := httptest.NewRequest(http.MethodGet, "/api/animes", nil)
+			req = withUserID(req, 42)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+			assert.Equal(t, http.StatusOK, w.Code, "request %d should succeed", i+1)
+		}
+
+		// One more must be blocked.
+		req := httptest.NewRequest(http.MethodGet, "/api/animes", nil)
+		req = withUserID(req, 42)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusTooManyRequests, w.Code)
+	})
+
+	t.Run("anonymous user is bounded by anonymous limit", func(t *testing.T) {
+		rl := NewRateLimiter()
+		fixed := time.Now()
+		rl.SetClock(func() time.Time { return fixed })
+
+		handler := rl.RateLimitMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}))
+
+		for i := 0; i < defaultPerMinuteLimit; i++ {
+			req := httptest.NewRequest(http.MethodGet, "/api/animes", nil)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+			assert.Equal(t, http.StatusOK, w.Code, "request %d should succeed", i+1)
+		}
+
+		req := httptest.NewRequest(http.MethodGet, "/api/animes", nil)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusTooManyRequests, w.Code)
+	})
+
+	t.Run("different users have independent counters", func(t *testing.T) {
+		rl := NewRateLimiter()
+		fixed := time.Now()
+		rl.SetClock(func() time.Time { return fixed })
+
+		handler := rl.RateLimitMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}))
+
+		// Exhaust user 1's quota.
+		for i := 0; i <= authenticatedUserPerMinuteLimit; i++ {
+			req := withUserID(httptest.NewRequest(http.MethodGet, "/api/animes", nil), 1)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+		}
+
+		// User 2 should still be allowed.
+		req := withUserID(httptest.NewRequest(http.MethodGet, "/api/animes", nil), 2)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusOK, w.Code)
+	})
+
+	t.Run("auth endpoint uses IP limit regardless of auth status", func(t *testing.T) {
+		rl := NewRateLimiter()
+		fixed := time.Now()
+		rl.SetClock(func() time.Time { return fixed })
+
+		handler := rl.RateLimitMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}))
+
+		for i := 0; i < 5; i++ {
+			req := withUserID(httptest.NewRequest(http.MethodPost, "/auth/authenticate", nil), 99)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+			assert.Equal(t, http.StatusOK, w.Code, "request %d should succeed", i+1)
+		}
+
+		req := withUserID(httptest.NewRequest(http.MethodPost, "/auth/authenticate", nil), 99)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusTooManyRequests, w.Code)
+	})
+
+	t.Run("user counter resets after window", func(t *testing.T) {
+		rl := NewRateLimiter()
+		now := time.Now()
+		rl.SetClock(func() time.Time { return now })
+
+		handler := rl.RateLimitMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}))
+
+		// Exhaust quota.
+		for i := 0; i <= authenticatedUserPerMinuteLimit; i++ {
+			req := withUserID(httptest.NewRequest(http.MethodGet, "/api/animes", nil), 7)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+		}
+
+		// Advance past the window.
+		now = now.Add(2 * time.Minute)
+
+		req := withUserID(httptest.NewRequest(http.MethodGet, "/api/animes", nil), 7)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusOK, w.Code)
 	})
 }
 
