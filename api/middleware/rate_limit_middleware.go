@@ -4,6 +4,7 @@
 package middleware
 
 import (
+	"fmt"
 	"net/http"
 	"os"
 	"strconv"
@@ -15,11 +16,15 @@ import (
 	"myanimeapi/internal/logger"
 )
 
-// defaultPerMinuteLimit is the per-IP request budget for non-auth paths,
+// defaultPerMinuteLimit is the per-IP request budget for anonymous non-auth paths,
 // resolved at package load from RATE_LIMIT_MAX_REQUESTS (default 50).
 // Bumped via env var when running Locust against the local stack so
 // load-test traffic from a single container IP does not get 429'd.
 var defaultPerMinuteLimit = resolvePerMinuteLimit()
+
+// authenticatedUserPerMinuteLimit is the per-user budget for authenticated non-auth paths,
+// resolved from RATE_LIMIT_AUTHENTICATED_MAX_REQUESTS (default 200).
+var authenticatedUserPerMinuteLimit = resolveAuthenticatedPerMinuteLimit()
 
 func resolvePerMinuteLimit() int {
 	if v := os.Getenv("RATE_LIMIT_MAX_REQUESTS"); v != "" {
@@ -28,6 +33,15 @@ func resolvePerMinuteLimit() int {
 		}
 	}
 	return 50
+}
+
+func resolveAuthenticatedPerMinuteLimit() int {
+	if v := os.Getenv("RATE_LIMIT_AUTHENTICATED_MAX_REQUESTS"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	return 200
 }
 
 // RateLimiter is a struct that holds rate-limiting data for clients.
@@ -122,36 +136,46 @@ func (rl *RateLimiter) RateLimitMiddleware(next http.Handler) http.Handler {
 
 		log := logger.Get()
 		ip := clientIP(r)
+		window := time.Minute
 
-		rl.mu.Lock()
-		if _, exists := rl.clients[ip]; !exists {
-			rl.clients[ip] = &clientInfo{}
-		}
-
-		// Determine the rate limit based on the request path
+		// Determine key and limit: auth endpoints always key by IP with a strict
+		// limit; authenticated users key by user ID with a higher quota; everyone
+		// else keys by IP with the default anonymous quota.
+		var key string
 		var limit int
-		var window time.Duration
+		isAuthEndpoint := strings.HasPrefix(r.URL.Path, "/auth/authenticate") ||
+			strings.HasPrefix(r.URL.Path, "/auth/register")
 
 		switch {
-		case strings.HasPrefix(r.URL.Path, "/auth/authenticate") || strings.HasPrefix(r.URL.Path, "/auth/register"):
+		case isAuthEndpoint:
+			key = ip
 			limit = 5
-			window = time.Minute
 		default:
-			limit = defaultPerMinuteLimit
-			window = time.Minute
+			if userID, ok := r.Context().Value(UserContextKey).(uint); ok && userID != 0 {
+				key = fmt.Sprintf("user:%d", userID)
+				limit = authenticatedUserPerMinuteLimit
+			} else {
+				key = ip
+				limit = defaultPerMinuteLimit
+			}
 		}
 
-		if rl.clock().Sub(rl.clients[ip].lastSeen) > window {
-			rl.clients[ip].count = 0
+		rl.mu.Lock()
+		if _, exists := rl.clients[key]; !exists {
+			rl.clients[key] = &clientInfo{}
 		}
-		rl.clients[ip].count++
-		rl.clients[ip].lastSeen = rl.clock()
-		count := rl.clients[ip].count
+		if rl.clock().Sub(rl.clients[key].lastSeen) > window {
+			rl.clients[key].count = 0
+		}
+		rl.clients[key].count++
+		rl.clients[key].lastSeen = rl.clock()
+		count := rl.clients[key].count
 		rl.mu.Unlock()
 
 		if count > limit {
 			log.WithFields(map[string]interface{}{
 				"ip":         ip,
+				"key":        key,
 				"path":       r.URL.Path,
 				"count":      count,
 				"limit":      limit,
@@ -166,6 +190,7 @@ func (rl *RateLimiter) RateLimitMiddleware(next http.Handler) http.Handler {
 
 		log.WithFields(map[string]interface{}{
 			"ip":         ip,
+			"key":        key,
 			"path":       r.URL.Path,
 			"count":      count,
 			"limit":      limit,
